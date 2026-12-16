@@ -476,6 +476,7 @@
 <header>
   <h1>SPS <span>Finance</span></h1>
   <div class="date-controls">
+    <a href="#" onclick="location.href='/vat.html?key=' + KEY; return false;" class="paye-link">VAT</a>
     <a href="#" onclick="window.open('/paye.html?key=' + KEY, '_blank'); return false;" class="paye-link">PAYE Calculator</a>
     <div class="date-field">
       <label for="from">From</label>
@@ -497,10 +498,6 @@
   <button onclick="openReport('profit-loss')">📄 Profit & Loss (PDF)</button>
   <button onclick="openReport('transactions-csv')">📊 Export Transactions (CSV)</button>
   <span class="preset-divider"></span>
-  <button onclick="openVatReport('vat-summary')">💷 VAT Set-Aside Summary</button>
-  <button onclick="openVatReport('vat-breach')">📈 VAT Breach Analysis</button>
-  <button onclick="openVatReport('vat')">📋 VAT Detail</button>
-  <span class="preset-divider"></span>
   <button onclick="syncNow()" id="syncBtn">🔄 Sync Now</button>
 </div>
 
@@ -515,15 +512,6 @@
     <div class="vat-bar-track"><div class="vat-bar-fill ok" id="vatBarFill" style="width:0%"></div></div>
     <div class="vat-note" id="vatNote"></div>
     <div class="vat-trajectory" id="vatMonthTrajectory"></div>
-    <div class="vat-gtu-box" id="vatGtuComparison" style="display:none;"></div>
-  </div>
-
-  <div class="vat-card" id="vatPositionCard" style="display:none;">
-    <div class="vat-top">
-      <span class="vat-label">VAT to set aside — estimated amount owed to date</span>
-      <span class="vat-figure" id="vatPositionHeadline"></span>
-    </div>
-    <div class="vat-note" id="vatPositionBody"></div>
   </div>
 
   <div class="cards">
@@ -538,6 +526,11 @@
     <div class="card">
       <div class="label">Net</div>
       <div class="value" id="totalNet">£0</div>
+    </div>
+    <div class="card">
+      <div class="label">Projected income (run rate)</div>
+      <div class="value income" id="runRate">£0</div>
+      <div style="font-size:12px;color:#888;margin-top:4px" id="runRateNote"></div>
     </div>
   </div>
 
@@ -794,6 +787,13 @@
     document.getElementById('totalExpense').textContent = fmt(expense);
     document.getElementById('totalNet').textContent = fmt(income - expense);
 
+    // Projected full-year income based on the pace so far (annualised over the selected period)
+    const daysElapsed = Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000) + 1);
+    const projected = income * 365 / daysElapsed;
+    document.getElementById('runRate').textContent = fmt(projected);
+    document.getElementById('runRateNote').textContent =
+      `${fmt(income)} over ${daysElapsed} days → full-year pace`;
+
     renderExpenseChart(rows);
   }
 
@@ -1000,39 +1000,6 @@
     window.open(`/report/${kind}?from=${from}&to=${to}&key=${KEY}`, '_blank');
   }
 
-  function openVatReport(kind) {
-    window.open(`/report/${kind}?key=${KEY}`, '_blank');
-  }
-
-  async function loadVatPosition() {
-    let data;
-    try {
-      data = await api('/api/vat-position');
-    } catch (e) { return; }
-    const card = document.getElementById('vatPositionCard');
-    const headline = document.getElementById('vatPositionHeadline');
-    const body = document.getElementById('vatPositionBody');
-    const bank = data.bankBasis;
-    const gtu = data.goteamupBasis;
-    const liveOwed = [];
-    if (bank && bank.liabilityStarted) liveOwed.push(bank.setAside_8_5);
-    if (gtu && gtu.liabilityStarted) liveOwed.push(gtu.setAside_8_5);
-    const headlineFigure = liveOwed.length ? Math.max(...liveOwed) : 0;
-    headline.textContent = fmt(headlineFigure) + ' (8.5%)';
-    function basisLine(label, b) {
-      if (!b) return `<div style="margin-top:10px;"><strong>${label}:</strong> no breach detected in the data held.</div>`;
-      if (!b.liabilityStarted) {
-        return `<div style="margin-top:10px;"><strong>${label}:</strong> crossed £90k at end of ${b.breachMonth} → registration effective <strong>${formatDateShort(b.registrationDate)}</strong>. Liability hasn't started yet — <strong>£0 to set aside so far</strong> under this basis.</div>`;
-      }
-      return `<div style="margin-top:10px;"><strong>${label}:</strong> registered effective <strong>${formatDateShort(b.registrationDate)}</strong>. On ${fmt(b.incomeSinceRegistration)} of income since then, you should have set aside <strong style="color:var(--expense)">${fmt(b.setAside_8_5)}</strong> at 8.5% (or <strong style="color:var(--expense)">${fmt(b.setAside_16_5)}</strong> if the 16.5% limited-cost rate applies).</div>`;
-    }
-    card.style.display = 'block';
-    body.innerHTML =
-      basisLine('Bank basis (matches QuickBooks)', bank) +
-      basisLine('GoTeamUp basis (charges — cross-check)', gtu) +
-      `<span class="vat-note-caveat">Which basis applies is your accountant's call. The 8.5% vs 16.5% rate depends on the limited-cost-trader test. These are estimates to guide how much to hold back — not a filed return.</span>`;
-  }
-
   function toISODate(d) {
     // Build the date string from local year/month/day directly — going via toISOString()
     // converts through UTC first, which silently shifts the date back a day for anyone in a
@@ -1049,8 +1016,8 @@
     let from, to = toISODate(today);
 
     if (kind === 'ytd') {
-      // UK tax year starts 6 April — if we're before 6 April this calendar year, the tax year started last year
-      const taxYearStart = new Date(today.getFullYear(), 3, 6); // month is 0-indexed, 3 = April
+      // SPS Fitness company year starts 1 May — if we're before 1 May this calendar year, the year started last year
+      const taxYearStart = new Date(today.getFullYear(), 4, 1); // month is 0-indexed, 4 = May
       if (today < taxYearStart) taxYearStart.setFullYear(taxYearStart.getFullYear() - 1);
       from = toISODate(taxYearStart);
     } else if (kind === 'month') {
@@ -1116,50 +1083,23 @@
         ? ` (only ${cm.daysElapsedInMonth} day${cm.daysElapsedInMonth === 1 ? '' : 's'} into the month so far — early, treat this loosely)`
         : ` (${cm.daysElapsedInMonth} of ${cm.daysInMonth} days into the month)`;
 
-      const overtext = cm.projectedOverThreshold
-        ? `<strong style="color:var(--expense)">this would put you over the £90,000 threshold by month-end.</strong>`
-        : `this would leave your rolling total at roughly ${fmt(cm.projectedRollingTotal)} by month-end.`;
-
-      const gtuLine = (cm.monthGtuActual !== null)
-        ? `<div style="margin-top:8px;">GoTeamUp actual charges this month: <strong>${fmt(cm.monthGtuActual)}</strong>` +
-          (cm.usingGtuBasis
-            ? ` <span style="color:var(--expense);">— higher than bank deposits, used as the basis for the projection below since it's more accurate.</span>`
-            : ``) +
-          `</div>`
-        : '';
+      // Bank basis only — recompute here so the daily rate and month-end figure stay
+      // internally consistent. The GoTeamUp cross-check now lives on the VAT tab.
+      const bankDaily = cm.daysElapsedInMonth > 0 ? cm.monthActualSoFar / cm.daysElapsedInMonth : 0;
+      const bankProjectedMonth = bankDaily * cm.daysInMonth;
+      const bankProjectedRolling = data.rollingTotal - cm.monthActualSoFar + bankProjectedMonth;
+      const overtext = bankProjectedRolling >= data.threshold
+        ? `<strong style="color:var(--expense)">this keeps your rolling total above the £90,000 threshold.</strong>`
+        : `this would leave your rolling total at roughly ${fmt(bankProjectedRolling)} by month-end.`;
 
       document.getElementById('vatMonthTrajectory').innerHTML =
-        `<div>This month so far (bank deposits): <strong>${fmt(cm.monthActualSoFar)}</strong> in${confidenceNote}.</div>` +
-        gtuLine +
-        `<div style="margin-top:8px;">At this daily pace (~${fmt(cm.projectedMonthTotal / cm.daysInMonth)}/day), ` +
-        `you're on track for roughly <strong>${fmt(cm.projectedMonthTotal)}</strong> this month — ${overtext}</div>`;
+        `<div>This month so far: <strong>${fmt(cm.monthActualSoFar)}</strong> in${confidenceNote}.</div>` +
+        `<div style="margin-top:8px;">At this daily pace (~${fmt(bankDaily)}/day), ` +
+        `you're on track for roughly <strong>${fmt(bankProjectedMonth)}</strong> this month — ${overtext}</div>`;
     }
 
-    // GoTeamUp comparison — actual charged amounts vs what landed in the bank
-    const gtuBox = document.getElementById('vatGtuComparison');
-    if (data.gtuComparison) {
-      const g = data.gtuComparison;
-      const diffAbs = Math.abs(g.differenceFromBank);
-      const diffDirection = g.differenceFromBank > 0 ? 'higher' : 'lower';
-      const significant = diffAbs > 500;
-
-      gtuBox.style.display = 'block';
-      gtuBox.innerHTML = `
-        <div><strong>Cross-check against GoTeamUp actual charges:</strong> ${fmt(g.gtuTotal)}
-        (${g.txnCount} payment records, ${formatDateShort(g.earliest)} to ${formatDateShort(g.latest)})</div>
-        <div style="margin-top:8px;">This is <strong style="color:${significant ? 'var(--expense)' : 'var(--grey)'}">${fmt(diffAbs)} ${diffDirection}</strong>
-        than the bank-deposit figure of ${fmt(data.rollingTotal)}.</div>
-        ${g.gtuOverThreshold && !(data.rollingTotal >= data.threshold)
-          ? `<div style="margin-top:8px;"><strong style="color:var(--expense)">Based on actual charges rather than bank deposits, you may already be over the £90,000 threshold — this needs checking with your accountant urgently.</strong></div>`
-          : ''}
-        <span class="vat-gtu-caveat">
-          July–November 2025 in this figure is reconstructed from bank deposits (pre-GoTeamUp / PT Minder era) —
-          not independently verified charge data. December 2025 onward is real GoTeamUp export data.
-        </span>
-      `;
-    } else {
-      gtuBox.style.display = 'none';
-    }
+    // GoTeamUp cross-check lives on the VAT tab now (reference only) — the accountant
+    // confirmed VAT is calculated on the bank basis, so it's off the main dashboard.
   }
 
   // Default range: tax year start to today
@@ -1173,7 +1113,6 @@
     await loadMonthly();
     await loadReview();
     await loadVatCheck();
-    await loadVatPosition();
   })();
 </script>
 
