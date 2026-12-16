@@ -527,6 +527,11 @@
       <div class="label">Net</div>
       <div class="value" id="totalNet">£0</div>
     </div>
+    <div class="card">
+      <div class="label">Projected income (run rate)</div>
+      <div class="value income" id="runRate">£0</div>
+      <div style="font-size:12px;color:#888;margin-top:4px" id="runRateNote"></div>
+    </div>
   </div>
 
   <div class="charts-row">
@@ -782,6 +787,13 @@
     document.getElementById('totalExpense').textContent = fmt(expense);
     document.getElementById('totalNet').textContent = fmt(income - expense);
 
+    // Projected full-year income based on the pace so far (annualised over the selected period)
+    const daysElapsed = Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000) + 1);
+    const projected = income * 365 / daysElapsed;
+    document.getElementById('runRate').textContent = fmt(projected);
+    document.getElementById('runRateNote').textContent =
+      `${fmt(income)} over ${daysElapsed} days → full-year pace`;
+
     renderExpenseChart(rows);
   }
 
@@ -1004,8 +1016,8 @@
     let from, to = toISODate(today);
 
     if (kind === 'ytd') {
-      // UK tax year starts 6 April — if we're before 6 April this calendar year, the tax year started last year
-      const taxYearStart = new Date(today.getFullYear(), 3, 6); // month is 0-indexed, 3 = April
+      // SPS Fitness company year starts 1 May — if we're before 1 May this calendar year, the year started last year
+      const taxYearStart = new Date(today.getFullYear(), 4, 1); // month is 0-indexed, 4 = May
       if (today < taxYearStart) taxYearStart.setFullYear(taxYearStart.getFullYear() - 1);
       from = toISODate(taxYearStart);
     } else if (kind === 'month') {
